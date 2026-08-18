@@ -1,0 +1,58 @@
+{
+  "shape": {
+    "M": 512,
+    "N": 256,
+    "K": 1024
+  },
+  "versions": {
+    "torch": "2.12.1+cu130",
+    "tilelang": "0.1.13",
+    "cuda_runtime": "13.0",
+    "gpu": "NVIDIA GeForce RTX 4090 D"
+  },
+  "fused_config": {
+    "block_m": 16,
+    "block_k": 16,
+    "threads": 128,
+    "num_stages": 3
+  },
+  "artifacts": {
+    "unfused_matmul": {
+      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul.tir",
+      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul_device.cu",
+      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul_host.cc",
+      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul.so",
+      "sizes_bytes": {
+        "tir": 2066,
+        "device_cuda": 10693,
+        "host_wrapper": 19312,
+        "executable": 114312
+      }
+    },
+    "unfused_softmax": {
+      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax.tir",
+      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax_device.cu",
+      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax_host.cc",
+      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax.so",
+      "sizes_bytes": {
+        "tir": 2093,
+        "device_cuda": 2925,
+        "host_wrapper": 13839,
+        "executable": 77448
+      }
+    },
+    "fused_tuned": {
+      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned.tir",
+      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned_device.cu",
+      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned_host.cc",
+      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned.so",
+      "sizes_bytes": {
+        "tir": 2669,
+        "device_cuda": 10060,
+        "host_wrapper": 19149,
+        "executable": 97928
+      }
+    }
+  },
+  "note": "The CUDA backend exposes TileLang TIR, generated CUDA device code, the host wrapper, and a loadable shared object. It does not expose a stable LLVM IR artifact in this flow."
+}

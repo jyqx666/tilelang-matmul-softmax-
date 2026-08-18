@@ -1,65 +1,96 @@
-# GEMM + Softmax 融合算子性能分析与调优（基于 TileLang）
+# GEMM + Softmax 融合算子性能分析与调优（TileLang）
 
-## 项目背景
+## 项目目标
 
-在自研 AI 芯片公司实习期间，围绕 TileLang 算子开发与编译流程展开，梳理了从 DSL、TIR、
-MLIR 到 LLVM IR、目标文件及运行时执行的完整链路。本项目基于开源 TileLang 框架，
-独立复现并深入分析 GEMM+Softmax 融合算子的实现与优化过程，作为该链路知识的落地实践。
+本项目用 TileLang 实现 GEMM + row-wise Softmax，对比四种路径：
 
-## 目标
+1. PyTorch eager baseline。
+2. TileLang unfused：GEMM 和 Softmax 分为两个 kernel。
+3. TileLang fused default：单 kernel，使用固定初始配置。
+4. TileLang fused tuned：对可编译配置搜索后的最佳单 kernel。
 
-1. 实现并对比 baseline（PyTorch eager）/ unfused（TileLang 分离 kernel）/
-   fused（TileLang 融合 kernel）三种版本的性能
-2. 通过 TIR / LLVM IR 中间产物分析，解释融合前后的差异根因
-3. 对 tile size / thread block 配置做网格搜索调优，给出量化的调优前后对比
+除性能数据外，项目会导出 TileLang TIR、device CUDA、host wrapper 和可加载 `.so`，
+用于对照 DSL 到 GPU 可执行产物的编译链路。
 
-## 环境
+## 已验证环境
 
-- GPU: 2 x NVIDIA GeForce RTX 4090 D（单卡 24 GB，Compute Capability 8.9）
-- NVIDIA Driver: 580.142
-- CUDA: 13.0（驱动支持版本及 PyTorch CUDA Runtime；当前 PATH 中没有独立的 `nvcc`）
+- GPU: NVIDIA GeForce RTX 4090 D（24 GB，Compute Capability 8.9）
+- Driver: 580.142
 - Python: 3.12.3
-- TileLang: 0.1.11（`/root/test/tilelang`，commit `cd5e8f2c`）
-- PyTorch: 2.12.1+cu130（系统 Python 环境）
+- PyTorch: 2.12.1+cu130
+- TileLang: 0.1.13
+- CUDA Runtime: 13.0.96
+- nvcc: 13.0.88
 
-> 说明：`/root/test/tilelang` 当前只有源码，尚未生成 `build/lib` 和 `build/tvm`
-> 构建产物，因此暂时不能直接导入。现有可正常导入的 CAISA 虚拟环境位于
-> `/root/test/tilelang-caisa/tilelang-caisa/.venv-caisa`，其中 TileLang 版本为
-> `0.1.11+cuda.gite131b0dc`，PyTorch 版本为 `2.9.1+cu130`。
+## 完整运行
+
+完成环境安装后，只需要运行 `run_pipeline.py`，无需手动执行其他 Python 文件：
+
+```bash
+cd "/root/test/tilelang matmul+softmax自动调优"
+source .venv/bin/activate
+python run_pipeline.py
+```
+
+`run_pipeline.py` 是项目的完整流程入口，会自动依次完成：
+
+1. 检查 unfused kernel 的正确性。
+2. 检查 fused kernel 的正确性。
+3. 编译并测试 54 组 fused kernel 配置，选出当前设备和输入 shape 下的最快有效配置。
+4. 对 PyTorch、TileLang unfused、fused default 和 fused tuned 四种实现进行正式 benchmark。
+5. 将调优记录和性能结果写入 `results/`，将 TIR、CUDA、host wrapper、`.so` 等编译产物写入 `dumps/`。
+
+调优器会为每组配置启动独立 Python 进程，并关闭 TileLang kernel cache，防止旧二进制污染结果。流程中的任意步骤失败时，`run_pipeline.py` 会立即停止并显示对应错误，不会继续使用无效或过期的结果。
+
+## 实测结果
+
+正式 shape 为 `M=1024, N=256, K=1024`，FP16 输入、FP32 累加，20 次预热、200 次 CUDA Event 计时取中位数。
+
+| 版本 | 延迟 (ms) | 相对 PyTorch | 最大绝对误差 |
+|---|---:|---:|---:|
+| PyTorch eager | 0.017408 | 1.000x | 0.0144043 |
+| TileLang unfused | 0.046080 | 0.378x | 0.0144043 |
+| TileLang fused default | 0.039936 | 0.436x | 0.0004883 |
+| TileLang fused tuned | 0.031744 | 0.548x | 0.0004883 |
+
+最佳配置为 `block_M=32, block_N=256, block_K=64, threads=256, num_stages=2`。调优后相比：
+
+- unfused 延迟降低 31.1%，即 1.45x 加速。
+- fused default 延迟降低 20.5%，即 1.26x 加速。
+- 仍比 PyTorch eager 慢 82.4%，因此本项目证明了融合与配置搜索有效，但没有证明实现已超过成熟库。
+
+原始数据见 `results/benchmark.csv` 和 `results/tuning_log.csv`。搜索的 54 组中，20 组完成独立编译与校验，
+34 组因 TileLang reduction layout lowering 约束失败，失败原因也已写入 CSV。
+
+## 编译链路观察
+
+- DSL：unfused 有 GEMM/Softmax 两个 `T.prim_func`；fused 在一个 `T.prim_func` 中连续执行。
+- TIR：unfused 的 GEMM 结果写回 global memory，Softmax 再读回；fused 的中间结果保留在 fragment。
+- CodeGen：TileLang CUDA 后端生成 device CUDA 和 host wrapper，nvcc 将其构建为可加载 `.so`。
+- GPU：fused 将两次 kernel launch 减为一次，并省去 GEMM 中间矩阵的一次写回和读回。
+
+当前 CUDA 执行路径没有向 Python API 稳定暴露 LLVM IR，因此本项目不伪造 `.ll` 产物，而是保存实际可获得的 TIR/CUDA/host/`.so`。
 
 ## 项目结构
 
-```
+```text
 .
-├── bench_harness.py        # baseline / unfused / fused 三版本延迟对比
-├── tune_gemm_softmax.py    # tile size 网格搜索调优
-├── dumps/                  # TIR / LLVM IR / CUDA C 中间产物
-├── results/                # benchmark 与调优结果 csv + 图表
-└── report.md                # 完整技术报告
+├── fused_kernel.py
+├── unfused_kernels.py
+├── bench_harness.py
+├── tune_gemm_softmax.py
+├── tune_worker.py
+├── dump_artifacts.py
+├── run_pipeline.py
+├── requirements.txt
+├── results/
+├── dumps/
+└── report.md
 ```
 
-## 结果概览
+## 当前边界
 
-| 版本 | 延迟 (ms) | 相对 baseline 提速 |
-|---|---|---|
-| baseline_torch | TODO | 1.0x |
-| unfused_tilelang | TODO | TODO |
-| fused_tilelang（调优前） | TODO | TODO |
-| fused_tilelang（调优后） | TODO | TODO |
-
-## 编译链路走读
-
-从 DSL 到硬件执行分层说明本项目的融合优化分别作用在哪一层：
-
-- **DSL 层**：TODO（描述融合写法相比分离写法的代码结构差异）
-- **TIR 层**：TODO（描述 dump 出的 TIR 中显存分配、循环结构的变化）
-- **CodeGen 层**：TODO（描述生成的 CUDA C / LLVM IR 中 kernel launch 次数、
-  shared memory 使用的变化）
-- **硬件执行层**：TODO（结合 register / shared memory 配置，解释性能差异的
-  物理根因，如 bank conflict、occupancy、访存合并）
-
-## 后续可做方向
-
-- 扩展到更多 shape / dtype 组合的调优
-- 尝试其他后端（如 NPU / RISC-V）下的对比
-- 引入量化（dequant GEMM）场景
+- fused 为了做 row-wise Softmax，强制 `block_N=N`；`N` 增大会快速增加 shared memory 和寄存器压力。
+- 当前 kernel 要求 `M/N/K` 为 16 的倍数，且没有为边界 tile 加 predicate。
+- 这是单 shape、单 GPU 的实验，不能将结果外推到其他 shape 或硬件。
+- 如要支持更大 `N`，下一步应实现 online Softmax，而不是继续扩大 full-row fragment。

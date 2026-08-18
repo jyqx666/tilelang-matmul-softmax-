@@ -52,23 +52,49 @@ O = concat(O0, O1, dim=0)
 
 输入为 `M=1024, N=256, K=1024`，FP16输入、FP32累加。每张卡处理512行。
 
-| 版本 | 计算延迟 (ms) | 稳态执行与汇总 (ms) | 相对同类单卡 |
-|---|---:|---:|---:|
-| 单卡 PyTorch | 0.017408 | 0.021647 | 1.000x |
-| 双卡 PyTorch | 0.028672 | 0.093730 | 0.607x |
-| 单卡 TileLang unfused | 0.046080 | 0.050003 | 1.000x |
-| 双卡 TileLang unfused | 0.046080 | 0.128526 | 1.000x |
-| 单卡 TileLang fused default | 0.039936 | 0.044118 | 1.000x |
-| 双卡 TileLang fused default | 0.039936 | 0.111274 | 1.000x |
-| 单卡 TileLang fused tuned | 0.031744 | 0.035513 | 1.000x |
-| 双卡 TileLang fused tuned | 0.028672 | 0.102381 | 1.107x |
+### 计时审计
 
-`计算延迟`使用每张GPU的CUDA Event，并取两卡关键路径；输入A分片和B副本已提前放在对应设备。`稳态执行与汇总`还包含Python下发、设备同步和将输出汇总到主卡，但不包含首次输入分发和kernel编译。
+初版双卡计时先在两张卡上记录start Event，再统一下发任务，最后记录end Event：
+
+```text
+start GPU0 -> start GPU1 -> 下发GPU0 -> 下发GPU1 -> end GPU0 -> end GPU1
+```
+
+这个区间错误包含了Python调度、CUDA设备上下文切换和另一张卡的任务下发时间。因此初版CSV中的双卡 `compute_latency_ms` 不是纯kernel时间，不能用于计算双卡纯计算加速比。PyTorch和TileLang fused tuned都得到 `0.028672 ms`，是约29微秒的主机调度窗口支配结果，并不表示二者调用了相同kernel。
+
+重新将CUDA Event紧贴每张卡自己的kernel后，关键结果如下：
+
+| 指标 | PyTorch | TileLang fused tuned |
+|---|---:|---:|
+| 单卡完整shape纯计算 | 0.017408 ms | 0.031744 ms |
+| 每卡512行的独立kernel时间 | 0.015360 ms | 0.025600 ms |
+| 两卡理想计算关键路径加速 | 1.133x | 1.240x |
+| 双卡实际下发与同步，不汇总输出 | 0.027922 ms | 0.034866 ms |
+| 双卡稳态执行、同步并汇总输出 | 0.093730 ms | 0.102381 ms |
+
+`每卡512行的独立kernel时间`使用各设备自己的CUDA Event；两卡理想关键路径取两张卡中较慢的时间。`双卡实际下发与同步`使用主机时钟测量两张卡同时执行完成的时间。`双卡稳态执行、同步并汇总输出`还将两份输出拼接回主卡，但不包含首次输入分发和kernel编译。
+
+重新测量还证明两种实现没有复用同一个kernel：PyTorch每卡kernel约为 `0.015360 ms`，TileLang fused tuned约为 `0.025600 ms`；两者最大误差也分别为 `0.0161133` 和 `0.000488281`。
+
+初版八版本测试中的稳态执行与汇总时间仍然有效：
+
+| 版本 | 稳态执行与汇总 (ms) |
+|---|---:|
+| 单卡 PyTorch | 0.021647 |
+| 双卡 PyTorch | 0.093730 |
+| 单卡 TileLang unfused | 0.050003 |
+| 双卡 TileLang unfused | 0.128526 |
+| 单卡 TileLang fused default | 0.044118 |
+| 双卡 TileLang fused default | 0.111274 |
+| 单卡 TileLang fused tuned | 0.035513 |
+| 双卡 TileLang fused tuned | 0.102381 |
 
 ## 结论与边界
 
-- 双卡 fused tuned 的纯计算关键路径相对单卡提高约 `1.11x`，没有接近理论 `2x`。
-- 两张卡不支持 CUDA P2P，因此输出不能通过直接peer路径高效汇总；加入同步和汇总后反而明显慢于单卡。
-- 当前 shape 对4090 D很小，单卡kernel只有几十微秒，双卡调度开销难以摊薄。
+- 从每卡实际kernel时间看，双卡PyTorch的理论计算关键路径提高约 `1.13x`，TileLang fused tuned提高约 `1.24x`，都没有接近理论 `2x`。
+- PyTorch每卡工作量减半后，kernel时间只从 `0.017408 ms` 降到 `0.015360 ms`；固定启动成本和小矩阵GPU利用率限制了缩放效率。
+- 加入两张卡的任务下发和同步后，PyTorch耗时约 `0.027922 ms`，已经慢于单卡纯计算；多卡调度成本大于本次小shape节省的计算时间。
+- 两张卡不支持CUDA P2P，因此输出不能通过直接peer路径高效汇总；加入输出汇总后，PyTorch和TileLang都明显慢于单卡。
 - 双卡最佳分片配置是 `block_M=16, block_K=16, threads=128, num_stages=3`，与完整单卡shape的最佳配置不同，因此必须按分片shape重新调优。
+- 当前 `results/benchmark.csv` 的双卡 `compute_latency_ms` 字段需要在修正Event范围后重新生成；其中 `end_to_end_latency_ms` 仍可作为当前稳态执行与汇总结果。
 - 本实验验证了多卡执行链路，但也证明“小算子直接拆到两张卡”并不自动带来加速。下一步应测试更大的M，或让后续算子继续消费分片输出，避免每个算子后立即汇总。

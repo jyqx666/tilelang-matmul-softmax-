@@ -49,7 +49,20 @@ def benchmark_cuda(run: Callable[[], torch.Tensor], warmup: int = 10, iters: int
 
 
 def validate_output(output: torch.Tensor, reference: torch.Tensor) -> float:
+    if not bool(torch.isfinite(output).all().item()):
+        raise AssertionError("softmax output contains NaN or infinity")
+    if float(output.float().min().item()) < -1e-6:
+        raise AssertionError("softmax output contains negative probabilities")
+
     torch.testing.assert_close(output, reference, rtol=2e-2, atol=2e-2)
+    row_sums = output.float().sum(dim=-1)
+    torch.testing.assert_close(
+        row_sums,
+        torch.ones_like(row_sums),
+        rtol=2e-3,
+        atol=2e-3,
+        msg="softmax output rows must sum to one",
+    )
     return float((output.float() - reference.float()).abs().max().item())
 
 
@@ -248,7 +261,7 @@ def main() -> None:
     output_path = Path(args.out)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=list(measurements[0]))
+        writer = csv.DictWriter(file, fieldnames=list(measurements[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(measurements)
     print(f"Results written to {output_path}")

@@ -8,7 +8,9 @@
     "torch": "2.12.1+cu130",
     "tilelang": "0.1.13",
     "cuda_runtime": "13.0",
-    "gpu": "NVIDIA GeForce RTX 4090 D"
+    "gpu": "NVIDIA GeForce RTX 4090 D",
+    "device_id": 0,
+    "device_uuid": "37828779-9959-55b7-b332-f3773a5e1225"
   },
   "fused_config": {
     "block_m": 16,
@@ -16,12 +18,31 @@
     "threads": 128,
     "num_stages": 3
   },
+  "config_source": "joint_minimax",
+  "config_provenance": [
+    {
+      "log": "shard_tuning_device_0.csv",
+      "sha256": "379b3ff5ff5974219b2af8b1e7b40d46606a785c7f34736ee02dfd6648d3f0b9",
+      "device_id": "0",
+      "device_uuid": "37828779-9959-55b7-b332-f3773a5e1225",
+      "device_name": "NVIDIA GeForce RTX 4090 D",
+      "selected_latency_ms": 0.025599999
+    },
+    {
+      "log": "shard_tuning_device_1.csv",
+      "sha256": "5b12cf7100207c2d0c0a3210ca4ffd54a840dc190ab81b6bebebfcfb101a8c05",
+      "device_id": "1",
+      "device_uuid": "981373d3-c0b7-6c96-1826-bb2ec93cbbe0",
+      "device_name": "NVIDIA GeForce RTX 4090 D",
+      "selected_latency_ms": 0.024832
+    }
+  ],
   "artifacts": {
     "unfused_matmul": {
-      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul.tir",
-      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul_device.cu",
-      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul_host.cc",
-      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_matmul.so",
+      "tir": "unfused_matmul.tir",
+      "device_cuda": "unfused_matmul_device.cu",
+      "host_wrapper": "unfused_matmul_host.cc",
+      "executable": "unfused_matmul.so",
       "sizes_bytes": {
         "tir": 2066,
         "device_cuda": 10693,
@@ -30,10 +51,10 @@
       }
     },
     "unfused_softmax": {
-      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax.tir",
-      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax_device.cu",
-      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax_host.cc",
-      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/unfused_softmax.so",
+      "tir": "unfused_softmax.tir",
+      "device_cuda": "unfused_softmax_device.cu",
+      "host_wrapper": "unfused_softmax_host.cc",
+      "executable": "unfused_softmax.so",
       "sizes_bytes": {
         "tir": 2093,
         "device_cuda": 2925,
@@ -42,10 +63,10 @@
       }
     },
     "fused_tuned": {
-      "tir": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned.tir",
-      "device_cuda": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned_device.cu",
-      "host_wrapper": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned_host.cc",
-      "executable": "/root/test/tilelang matmul+softmax自动调优/multi_gpu/dumps/fused_tuned.so",
+      "tir": "fused_tuned.tir",
+      "device_cuda": "fused_tuned_device.cu",
+      "host_wrapper": "fused_tuned_host.cc",
+      "executable": "fused_tuned.so",
       "sizes_bytes": {
         "tir": 2669,
         "device_cuda": 10060,

@@ -11,6 +11,7 @@ import torch
 TensorPair = tuple[torch.Tensor, torch.Tensor]
 KernelRun = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 KernelBuilder = Callable[[int, int, int], KernelRun]
+EventPair = tuple[torch.cuda.Event, torch.cuda.Event]
 
 
 @dataclass(frozen=True)
@@ -153,3 +154,26 @@ class MultiGpuRunner:
             with torch.cuda.device(device_kernel.shard.device_id):
                 outputs.append(device_kernel.run(shard_inputs.a, shard_inputs.b))
         return tuple(outputs)
+
+    def profiled_call(
+        self,
+        inputs: Sequence[ShardInputs],
+    ) -> tuple[tuple[torch.Tensor, ...], tuple[EventPair, ...]]:
+        """Launch every shard with events adjacent to that device's kernel call."""
+
+        if len(inputs) != len(self.device_kernels):
+            raise ValueError("one input shard is required for every device kernel")
+
+        outputs: list[torch.Tensor] = []
+        event_pairs: list[EventPair] = []
+        for device_kernel, shard_inputs in zip(self.device_kernels, inputs):
+            if device_kernel.shard != shard_inputs.shard:
+                raise ValueError("input shards do not match the compiled device kernels")
+            with torch.cuda.device(device_kernel.shard.device_id):
+                start = torch.cuda.Event(enable_timing=True)
+                end = torch.cuda.Event(enable_timing=True)
+                start.record()
+                outputs.append(device_kernel.run(shard_inputs.a, shard_inputs.b))
+                end.record()
+            event_pairs.append((start, end))
+        return tuple(outputs), tuple(event_pairs)

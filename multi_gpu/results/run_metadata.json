@@ -1,0 +1,52 @@
+{
+  "metric_contract": {
+    "ideal_kernel_critical_path_ms": "max of per-device CUDA Event medians; events bracket only that device's kernel calls; an ideal service-time bound, not observed multi-GPU elapsed time",
+    "resident_dispatch_ms": "host-observed launch-to-all-devices-complete time with A shards and B replicas already resident; outputs remain sharded",
+    "materialized_output_ms": "resident_dispatch plus copying shard outputs to the primary GPU and concatenating"
+  },
+  "shape": {
+    "M": 1024,
+    "N": 256,
+    "K": 1024
+  },
+  "dtype": {
+    "input": "float16",
+    "accumulator": "float32",
+    "output": "float16"
+  },
+  "seed": 0,
+  "warmup": 20,
+  "iterations": 200,
+  "versions": {
+    "torch": "2.12.1+cu130",
+    "tilelang": "0.1.13",
+    "cuda_runtime": "13.0",
+    "driver": "580.142"
+  },
+  "source": {
+    "base_git_commit": "8acee1f413b71fd4c5c3ca402b22e21dc21059ac",
+    "worktree_dirty": true,
+    "benchmark_source_sha256": "edeca57e712daf282b7ce14e91a092b9b67f3bc3e92e77e3ca1326b008a76a4b"
+  },
+  "devices": [
+    {
+      "logical_id": 0,
+      "uuid": "37828779-9959-55b7-b332-f3773a5e1225",
+      "name": "NVIDIA GeForce RTX 4090 D",
+      "compute_capability": "8.9",
+      "total_memory_bytes": 25250627584
+    },
+    {
+      "logical_id": 1,
+      "uuid": "981373d3-c0b7-6c96-1826-bb2ec93cbbe0",
+      "name": "NVIDIA GeForce RTX 4090 D",
+      "compute_capability": "8.9",
+      "total_memory_bytes": 25250627584
+    }
+  ],
+  "peer_access": {
+    "0->1": false,
+    "1->0": false
+  },
+  "topology": "GPU0\tGPU1\tCPU Affinity\tNUMA Affinity\tGPU NUMA ID\nGPU0\t X \tPHB\t0-31\t0\t\tN/A\nGPU1\tPHB\t X \t0-31\t0\t\tN/A\n\nLegend:\n\n  X    = Self\n  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)\n  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node\n  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)\n  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)\n  PIX  = Connection traversing at most a single PCIe bridge\n  NV#  = Connection traversing a bonded set of # NVLinks"
+}

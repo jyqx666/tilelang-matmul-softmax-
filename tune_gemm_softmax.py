@@ -78,6 +78,7 @@ def run_isolated_config(
     block_k: int,
     threads: int,
     num_stages: int,
+    device: int,
     seed: int,
     warmup: int,
     iters: int,
@@ -100,6 +101,8 @@ def run_isolated_config(
         str(threads),
         "--num-stages",
         str(num_stages),
+        "--device",
+        str(device),
         "--seed",
         str(seed),
         "--warmup",
@@ -126,8 +129,14 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--iters", type=int, default=50)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--out", default="results/tuning_log.csv")
     args = parser.parse_args()
+    if args.device < 0 or args.device >= torch.cuda.device_count():
+        raise ValueError(
+            f"CUDA device {args.device} is unavailable; detected {torch.cuda.device_count()} devices"
+        )
+    properties = torch.cuda.get_device_properties(args.device)
 
     configs = list(
         itertools.product(
@@ -139,7 +148,8 @@ def main() -> None:
     )
     print(
         f"Searching {len(configs)} fused configurations in isolated cache-disabled processes; "
-        f"block_N is fixed to N={args.N}."
+        f"block_N is fixed to N={args.N}; device=cuda:{args.device} ({properties.name}, "
+        f"uuid={properties.uuid})."
     )
 
     rows: list[dict[str, object]] = []
@@ -152,6 +162,9 @@ def main() -> None:
             "M": args.M,
             "N": args.N,
             "K": args.K,
+            "device_id": args.device,
+            "device_uuid": str(properties.uuid),
+            "device_name": properties.name,
             "block_M": block_m,
             "block_N": args.N,
             "block_K": block_k,
@@ -170,11 +183,17 @@ def main() -> None:
             block_k,
             threads,
             num_stages,
+            args.device,
             args.seed,
             args.warmup,
             args.iters,
         )
         if result["status"] == "ok":
+            if result.get("device_uuid") != str(properties.uuid):
+                row["error"] = "worker device UUID did not match the requested CUDA device"
+                print(f"{label}: failed")
+                rows.append(row)
+                continue
             latency = float(result["latency_ms"])
             max_abs_error = float(result["max_abs_error"])
             row.update(
@@ -191,7 +210,7 @@ def main() -> None:
     output_path = Path(args.out)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

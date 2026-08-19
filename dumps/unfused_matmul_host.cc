@@ -365,10 +365,10 @@ int32_t __tvm_ffi_main(void* self_handle, void* args, int32_t num_args, void* re
   (((TVMFFIAny*)stack_ffi_any)[2].v_ptr) = C;
   (((TVMFFIAny*)stack_ffi_any)[3].type_index) = 1;
   (((TVMFFIAny*)stack_ffi_any)[3].zero_padding) = 0;
-  (((TVMFFIAny*)stack_ffi_any)[3].v_int64) = ((int64_t)2);
+  (((TVMFFIAny*)stack_ffi_any)[3].v_int64) = ((int64_t)4);
   (((TVMFFIAny*)stack_ffi_any)[4].type_index) = 1;
   (((TVMFFIAny*)stack_ffi_any)[4].zero_padding) = 0;
-  (((TVMFFIAny*)stack_ffi_any)[4].v_int64) = ((int64_t)8);
+  (((TVMFFIAny*)stack_ffi_any)[4].v_int64) = ((int64_t)32);
   (((TVMFFIAny*)stack_ffi_any)[5].type_index) = 1;
   (((TVMFFIAny*)stack_ffi_any)[5].zero_padding) = 0;
   (((TVMFFIAny*)stack_ffi_any)[5].v_int64) = ((int64_t)128);
@@ -380,7 +380,7 @@ int32_t __tvm_ffi_main(void* self_handle, void* args, int32_t num_args, void* re
   (((TVMFFIAny*)stack_ffi_any)[7].v_int64) = ((int64_t)1);
   (((TVMFFIAny*)stack_ffi_any)[8].type_index) = 1;
   (((TVMFFIAny*)stack_ffi_any)[8].zero_padding) = 0;
-  (((TVMFFIAny*)stack_ffi_any)[8].v_int64) = ((int64_t)49152);
+  (((TVMFFIAny*)stack_ffi_any)[8].v_int64) = ((int64_t)12288);
   (((TVMFFIAny*)stack_ffi_any)[9].type_index) = 0;
   (((TVMFFIAny*)stack_ffi_any)[9].zero_padding) = 0;
   (((TVMFFIAny*)stack_ffi_any)[9].v_int64) = (int64_t)0;

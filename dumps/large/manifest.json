@@ -1,0 +1,75 @@
+{
+  "shape": {
+    "M": 8192,
+    "N": 256,
+    "K": 4096
+  },
+  "versions": {
+    "torch": "2.12.1+cu130",
+    "tilelang": "0.1.13",
+    "cuda_runtime": "13.0",
+    "gpu": "NVIDIA GeForce RTX 4090 D",
+    "device_id": 0,
+    "device_uuid": "37828779-9959-55b7-b332-f3773a5e1225"
+  },
+  "fused_config": {
+    "block_m": 32,
+    "block_k": 16,
+    "threads": 128,
+    "num_stages": 2
+  },
+  "unfused_config": {
+    "matmul": {
+      "block_m": 64,
+      "block_n": 64,
+      "block_k": 64,
+      "threads": 128,
+      "num_stages": 2
+    },
+    "softmax": {
+      "block_m": 16,
+      "threads": 256
+    }
+  },
+  "config_source": "tuned",
+  "config_provenance": [],
+  "artifacts": {
+    "unfused_matmul": {
+      "tir": "unfused_matmul.tir",
+      "device_cuda": "unfused_matmul_device.cu",
+      "host_wrapper": "unfused_matmul_host.cc",
+      "executable": "unfused_matmul.so",
+      "sizes_bytes": {
+        "tir": 2039,
+        "device_cuda": 8097,
+        "host_wrapper": 19318,
+        "executable": 65160
+      }
+    },
+    "unfused_softmax": {
+      "tir": "unfused_softmax.tir",
+      "device_cuda": "unfused_softmax_device.cu",
+      "host_wrapper": "unfused_softmax_host.cc",
+      "executable": "unfused_softmax.so",
+      "sizes_bytes": {
+        "tir": 2096,
+        "device_cuda": 2925,
+        "host_wrapper": 13844,
+        "executable": 56968
+      }
+    },
+    "fused_tuned": {
+      "tir": "fused_tuned.tir",
+      "device_cuda": "fused_tuned_device.cu",
+      "host_wrapper": "fused_tuned_host.cc",
+      "executable": "fused_tuned.so",
+      "sizes_bytes": {
+        "tir": 2673,
+        "device_cuda": 8058,
+        "host_wrapper": 19154,
+        "executable": 130696
+      }
+    }
+  },
+  "note": "The CUDA backend exposes TileLang TIR, generated CUDA device code, the host wrapper, and a loadable shared object. It does not expose a stable LLVM IR artifact in this flow."
+}

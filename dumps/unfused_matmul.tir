@@ -6,22 +6,22 @@ def main(A_handle: T.handle, B_handle: T.handle, C_handle: T.handle):
     B = T.match_buffer(B_handle, (1024, 256), "float16", strides=(256, 1))
     C = T.match_buffer(C_handle, (1024, 256), "float16", strides=(256, 1))
     # with T.sblock("root"):
-    for bx in T.thread_binding(2, thread="blockIdx.x"):
-        for by in T.thread_binding(8, thread="blockIdx.y"):
+    for bx in T.thread_binding(4, thread="blockIdx.x"):
+        for by in T.thread_binding(32, thread="blockIdx.y"):
             for tx in T.thread_binding(128, thread="threadIdx.x"):
                 for ty in T.thread_binding(1, thread="threadIdx.y"):
                     for tz in T.thread_binding(1, thread="threadIdx.z"):
                         with T.sblock("tilelang_root"):
                             T.reads()
                             T.writes()
-                            A_s = T.sblock_alloc_buffer((128, 32), "float16", scope="shared.dyn")
-                            B_s = T.sblock_alloc_buffer((32, 128), "float16", scope="shared.dyn")
-                            C_f = T.sblock_alloc_buffer((128, 128), scope="local.fragment")
-                            C_cast = T.sblock_alloc_buffer((128, 128), "float16", scope="local.fragment")
-                            T.fill(T.region(C_f[0, 0], 2, 128, 128), 0)
-                            for ko in T.serial(32, annotations={"num_stages": 3}):
-                                T.copy(T.region(A[by * 128, ko * 32], 1, 128, 32), T.region(A_s[0, 0], 2, 128, 32))
-                                T.copy(T.region(B[ko * 32, bx * 128], 1, 32, 128), T.region(B_s[0, 0], 2, 32, 128))
-                                T.gemm(T.region(A_s[0, 0], 1, 128, 32), T.region(B_s[0, 0], 1, 32, 128), T.region(C_f[0, 0], 3, 128, 128), T.bool(False), T.bool(False), 128, 128, 32, 0, T.bool(False), 32, 128, 0, 0, 1, 0, 0, 0, 0)
-                            T.copy(T.region(C_f[0, 0], 1, 128, 128), T.region(C_cast[0, 0], 2, 128, 128))
-                            T.copy(T.region(C_cast[0, 0], 1, 128, 128), T.region(C[by * 128, bx * 128], 2, 128, 128))
+                            A_s = T.sblock_alloc_buffer((32, 32), "float16", scope="shared.dyn")
+                            B_s = T.sblock_alloc_buffer((32, 64), "float16", scope="shared.dyn")
+                            C_f = T.sblock_alloc_buffer((32, 64), scope="local.fragment")
+                            C_cast = T.sblock_alloc_buffer((32, 64), "float16", scope="local.fragment")
+                            T.fill(T.region(C_f[0, 0], 2, 32, 64), 0)
+                            for ko in T.serial(32, annotations={"num_stages": 2}):
+                                T.copy(T.region(A[by * 32, ko * 32], 1, 32, 32), T.region(A_s[0, 0], 2, 32, 32))
+                                T.copy(T.region(B[ko * 32, bx * 64], 1, 32, 64), T.region(B_s[0, 0], 2, 32, 64))
+                                T.gemm(T.region(A_s[0, 0], 1, 32, 32), T.region(B_s[0, 0], 1, 32, 64), T.region(C_f[0, 0], 3, 32, 64), T.bool(False), T.bool(False), 32, 64, 32, 0, T.bool(False), 32, 64, 0, 0, 1, 0, 0, 0, 0)
+                            T.copy(T.region(C_f[0, 0], 1, 32, 64), T.region(C_cast[0, 0], 2, 32, 64))
+                            T.copy(T.region(C_cast[0, 0], 1, 32, 64), T.region(C[by * 32, bx * 64], 2, 32, 64))

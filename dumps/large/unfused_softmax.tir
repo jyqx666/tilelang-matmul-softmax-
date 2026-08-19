@@ -1,0 +1,31 @@
+# from tvm.script import tirx as T
+
+@T.prim_func
+def main(X_handle: T.handle, O_handle: T.handle):
+    X = T.match_buffer(X_handle, (8192, 256), "float16", strides=(256, 1))
+    O = T.match_buffer(O_handle, (8192, 256), "float16", strides=(256, 1))
+    # with T.sblock("root"):
+    for bx in T.thread_binding(512, thread="blockIdx.x"):
+        for tx in T.thread_binding(256, thread="threadIdx.x"):
+            for ty in T.thread_binding(1, thread="threadIdx.y"):
+                for tz in T.thread_binding(1, thread="threadIdx.z"):
+                    with T.sblock("tilelang_root"):
+                        T.reads()
+                        T.writes()
+                        X_s = T.sblock_alloc_buffer((16, 256), "float16", scope="shared.dyn")
+                        X_f = T.sblock_alloc_buffer((16, 256), scope="local.fragment")
+                        row_max = T.sblock_alloc_buffer((16,), scope="local.fragment")
+                        row_sum = T.sblock_alloc_buffer((16,), scope="local.fragment")
+                        O_cast = T.sblock_alloc_buffer((16, 256), "float16", scope="local.fragment")
+                        T.copy(T.region(X[bx * 16, 0], 1, 16, 256), T.region(X_s[0, 0], 2, 16, 256))
+                        T.copy(T.region(X_s[0, 0], 1, 16, 256), T.region(X_f[0, 0], 2, 16, 256))
+                        T.reduce(T.region(X_f[0, 0], 1, 16, 256), T.region(row_max[0], 2, 16), "max", 1, T.bool(True))
+                        for i in T.parallel(16):
+                            for j in T.parallel(256):
+                                X_f[i, j] = T.exp(X_f[i, j] - row_max[i])
+                        T.reduce(T.region(X_f[0, 0], 1, 16, 256), T.region(row_sum[0], 2, 16), "sum", 1, T.bool(True))
+                        for i in T.parallel(16):
+                            for j in T.parallel(256):
+                                X_f[i, j] = X_f[i, j] / row_sum[i]
+                        T.copy(T.region(X_f[0, 0], 1, 16, 256), T.region(O_cast[0, 0], 2, 16, 256))
+                        T.copy(T.region(O_cast[0, 0], 1, 16, 256), T.region(O[bx * 16, 0], 2, 16, 256))

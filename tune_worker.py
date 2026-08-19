@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--iters", type=int, default=50)
+    parser.add_argument("--scale-logits", action="store_true")
     args = parser.parse_args()
 
     tilelang.disable_cache()
@@ -40,6 +41,7 @@ def main() -> None:
                 seed=args.seed,
                 warmup=args.warmup,
                 iters=args.iters,
+                scale_logits=args.scale_logits,
             )
             properties = torch.cuda.get_device_properties(args.device)
         result = {

@@ -1,0 +1,6 @@
+variant,M,N,K,latency_ms,effective_gemm_tflops,max_abs_error,config,speedup_vs_baseline,speedup_vs_unfused_tuned
+baseline_torch,8192,256,4096,0.14028799533843994,122.4614347261443,0.0003662109375,PyTorch eager,1.0,1.0072993258957819
+unfused_tilelang_default,8192,256,4096,0.23552000522613525,72.94441577268435,0.0003662109375,"matmul(block_M=128, block_N=128, block_K=32, threads=128, stages=3); softmax(block_M=16, threads=128)",0.5956521409030285,0.6
+unfused_tilelang_tuned,8192,256,4096,0.14131200313568115,121.57402628780724,0.0003662109375,"matmul({'block_m': 64, 'block_n': 64, 'block_k': 64, 'threads': 128, 'num_stages': 2}); softmax({'block_m': 16, 'threads': 256})",0.9927535681717142,1.0
+fused_tilelang_default,8192,256,4096,0.2088959962129593,82.24125639289879,0.0001220703125,"block_M=32, block_K=32, threads=128, stages=3",0.6715686173105164,0.6764706155096455
+fused_tilelang_tuned,8192,256,4096,0.1802240014076233,95.3250901645629,0.0001220703125,"block_m=32, block_k=16, threads=128, num_stages=2",0.7784090589640293,0.7840909203656367

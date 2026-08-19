@@ -94,7 +94,7 @@ def make_softmax(M, N, block_M=32, dtype="float16", accum_dtype="float32", threa
 
 def unfused_gemm_softmax(M, N, K, block_M=128, block_N=128, block_K=32,
                           softmax_block_M=32, dtype="float16", accum_dtype="float32",
-                          threads=128, num_stages=3):
+                          threads=128, num_stages=3, softmax_threads=None):
     """
     组合成 bench_harness.py 里 unfused_tilelang() 需要的接口:
     返回一个 callable(A, B) -> O, 内部两次 kernel launch。
@@ -117,7 +117,7 @@ def unfused_gemm_softmax(M, N, K, block_M=128, block_N=128, block_K=32,
         block_M=softmax_block_M,
         dtype=dtype,
         accum_dtype=accum_dtype,
-        threads=threads,
+        threads=softmax_threads or threads,
     )
 
     def run(A, B):

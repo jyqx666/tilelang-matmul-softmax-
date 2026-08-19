@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 import tilelang
 
-from bench_harness import load_best_config
+from bench_harness import load_best_config, load_best_unfused_configs
 from fused_kernel import make_fused_gemm_softmax
 from unfused_kernels import make_matmul, make_softmax
 
@@ -118,6 +118,7 @@ def main() -> None:
     parser.add_argument("--K", type=int, default=1024)
     parser.add_argument("--out-dir", default="dumps")
     parser.add_argument("--tuning-log", default="results/tuning_log.csv")
+    parser.add_argument("--unfused-tuning-log", default="results/unfused_tuning_log.csv")
     parser.add_argument("--joint-tuning-logs", nargs="+", type=Path)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--require-tuned-config", action="store_true")
@@ -171,10 +172,44 @@ def main() -> None:
         config_source = "default"
         fused_name = "fused_default"
 
+    unfused_best = load_best_unfused_configs(
+        args.unfused_tuning_log, args.M, args.N, args.K
+    )
+    if unfused_best is None:
+        if args.require_tuned_config:
+            raise RuntimeError(
+                f"no valid tuned unfused configs for M={args.M}, N={args.N}, K={args.K} "
+                f"in {args.unfused_tuning_log}"
+            )
+        unfused_best = {
+            "matmul": {
+                "block_m": min(128, args.M),
+                "block_n": min(128, args.N),
+                "block_k": 32,
+                "threads": 128,
+                "num_stages": 3,
+            },
+            "softmax": {"block_m": min(16, args.M), "threads": 128},
+        }
+
     with torch.cuda.device(args.device):
         kernels = {
-            "unfused_matmul": make_matmul(args.M, args.N, args.K),
-            "unfused_softmax": make_softmax(args.M, args.N, block_M=16),
+            "unfused_matmul": make_matmul(
+                args.M,
+                args.N,
+                args.K,
+                block_M=unfused_best["matmul"]["block_m"],
+                block_N=unfused_best["matmul"]["block_n"],
+                block_K=unfused_best["matmul"]["block_k"],
+                threads=unfused_best["matmul"]["threads"],
+                num_stages=unfused_best["matmul"]["num_stages"],
+            ),
+            "unfused_softmax": make_softmax(
+                args.M,
+                args.N,
+                block_M=unfused_best["softmax"]["block_m"],
+                threads=unfused_best["softmax"]["threads"],
+            ),
             fused_name: make_fused_gemm_softmax(
                 args.M,
                 args.N,
@@ -201,6 +236,7 @@ def main() -> None:
             "device_uuid": str(properties.uuid),
         },
         "fused_config": best,
+        "unfused_config": unfused_best,
         "config_source": config_source,
         "config_provenance": config_provenance,
         "artifacts": artifacts,

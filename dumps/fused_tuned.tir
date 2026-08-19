@@ -7,7 +7,7 @@ def main(A_handle: T.handle, B_handle: T.handle, O_handle: T.handle):
     O = T.match_buffer(O_handle, (1024, 256), "float16", strides=(256, 1))
     # with T.sblock("root"):
     for bx in T.thread_binding(32, thread="blockIdx.x"):
-        for tx in T.thread_binding(256, thread="threadIdx.x"):
+        for tx in T.thread_binding(128, thread="threadIdx.x"):
             for ty in T.thread_binding(1, thread="threadIdx.y"):
                 for tz in T.thread_binding(1, thread="threadIdx.z"):
                     with T.sblock("tilelang_root"):

@@ -20,84 +20,42 @@ extern "C" __global__ void main_kernel(const half_t* __restrict__ A, const half_
 extern "C" __global__ void __launch_bounds__(128, 1) main_kernel(const half_t* __restrict__ A, const half_t* __restrict__ B, half_t* __restrict__ C) {
   extern __shared__ __align__(1024) uchar buf_dyn_shmem[];
   void* A_s = ((void*)((char*)buf_dyn_shmem + 0));
-  void* B_s = ((void*)((char*)buf_dyn_shmem + 24576));
-  float C_f[128];
-  half_t C_cast[128];
+  void* B_s = ((void*)((char*)buf_dyn_shmem + 4096));
+  float C_f[16];
+  half_t C_cast[16];
   #pragma unroll
-  for (int i = 0; i < 32; ++i) {
+  for (int i = 0; i < 4; ++i) {
     float broadcast_var = 0x0p+0f/*0.000000e+00*/;
     *(float4*)(C_f + (i * 4)) = make_float4(broadcast_var, broadcast_var, broadcast_var, broadcast_var);
   }
+  tl::cp_async_gs<16>((&(((half_t*)A_s)[((((((int)threadIdx.x) >> 2) * 32) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(A[(((((int)blockIdx.y) * 32768) + ((((int)threadIdx.x) >> 2) * 1024)) + ((((int)threadIdx.x) & 3) * 8))])));
   #pragma unroll
-  for (int i_1 = 0; i_1 < 4; ++i_1) {
-    tl::cp_async_gs<16>((&(((half_t*)A_s)[((((i_1 * 1024) + ((((int)threadIdx.x) >> 2) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(A[((((((int)blockIdx.y) * 131072) + (i_1 * 32768)) + ((((int)threadIdx.x) >> 2) * 1024)) + ((((int)threadIdx.x) & 3) * 8))])));
-  }
-  #pragma unroll
-  for (int i_2 = 0; i_2 < 4; ++i_2) {
-    tl::cp_async_gs<16>((&(((half_t*)B_s)[((((((((((int)threadIdx.x) & 15) >> 3) * 2048) + (i_2 * 512)) + ((((int)threadIdx.x) >> 4) * 64)) + ((((((int)threadIdx.x) >> 6) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 63) >> 5) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(B[((((i_2 * 2048) + ((((int)threadIdx.x) >> 4) * 256)) + (((int)blockIdx.x) * 128)) + ((((int)threadIdx.x) & 15) * 8))])));
+  for (int i_1 = 0; i_1 < 2; ++i_1) {
+    tl::cp_async_gs<16>((&(((half_t*)B_s)[(((((i_1 * 1024) + ((((int)threadIdx.x) >> 3) * 64)) + (((((((int)threadIdx.x) & 63) >> 5) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(B[((((i_1 * 4096) + ((((int)threadIdx.x) >> 3) * 256)) + (((int)blockIdx.x) * 64)) + ((((int)threadIdx.x) & 7) * 8))])));
   }
   tl::cp_async_commit();
-  #pragma unroll
-  for (int i_3 = 0; i_3 < 4; ++i_3) {
-    tl::cp_async_gs<16>((&(((half_t*)A_s)[(((((i_3 * 1024) + ((((int)threadIdx.x) >> 2) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8)) + 4096)])), (&(A[(((((((int)blockIdx.y) * 131072) + (i_3 * 32768)) + ((((int)threadIdx.x) >> 2) * 1024)) + ((((int)threadIdx.x) & 3) * 8)) + 32)])));
-  }
-  #pragma unroll
-  for (int i_4 = 0; i_4 < 4; ++i_4) {
-    tl::cp_async_gs<16>((&(((half_t*)B_s)[(((((((((((int)threadIdx.x) & 15) >> 3) * 2048) + (i_4 * 512)) + ((((int)threadIdx.x) >> 4) * 64)) + ((((((int)threadIdx.x) >> 6) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 63) >> 5) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) + 4096)])), (&(B[(((((i_4 * 2048) + ((((int)threadIdx.x) >> 4) * 256)) + (((int)blockIdx.x) * 128)) + ((((int)threadIdx.x) & 15) * 8)) + 8192)])));
-  }
-  tl::cp_async_commit();
-  for (int ko = 0; ko < 30; ++ko) {
+  for (int ko = 0; ko < 31; ++ko) {
     __syncthreads();
+    tl::cp_async_gs<16>((&(((half_t*)A_s)[((((((ko + 1) & 1) * 1024) + ((((int)threadIdx.x) >> 2) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(A[(((((((int)blockIdx.y) * 32768) + ((((int)threadIdx.x) >> 2) * 1024)) + (ko * 32)) + ((((int)threadIdx.x) & 3) * 8)) + 32)])));
     #pragma unroll
-    for (int i_5 = 0; i_5 < 4; ++i_5) {
-      tl::cp_async_gs<16>((&(((half_t*)A_s)[(((((((ko + 2) % 3) * 4096) + (i_5 * 1024)) + ((((int)threadIdx.x) >> 2) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(A[((((((((int)blockIdx.y) * 131072) + (i_5 * 32768)) + ((((int)threadIdx.x) >> 2) * 1024)) + (ko * 32)) + ((((int)threadIdx.x) & 3) * 8)) + 64)])));
-    }
-    #pragma unroll
-    for (int i_6 = 0; i_6 < 4; ++i_6) {
-      tl::cp_async_gs<16>((&(((half_t*)B_s)[(((((((((ko + 2) % 3) * 4096) + (((((int)threadIdx.x) & 15) >> 3) * 2048)) + (i_6 * 512)) + ((((int)threadIdx.x) >> 4) * 64)) + ((((((int)threadIdx.x) >> 6) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 63) >> 5) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(B[((((((ko * 8192) + (i_6 * 2048)) + ((((int)threadIdx.x) >> 4) * 256)) + (((int)blockIdx.x) * 128)) + ((((int)threadIdx.x) & 15) * 8)) + 16384)])));
+    for (int i_2 = 0; i_2 < 2; ++i_2) {
+      tl::cp_async_gs<16>((&(((half_t*)B_s)[((((((((ko + 1) & 1) * 2048) + (i_2 * 1024)) + ((((int)threadIdx.x) >> 3) * 64)) + (((((((int)threadIdx.x) & 63) >> 5) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 15) >> 3) + (((int)threadIdx.x) & 1)) & 1) * 8))])), (&(B[((((((ko * 8192) + (i_2 * 4096)) + ((((int)threadIdx.x) >> 3) * 256)) + (((int)blockIdx.x) * 64)) + ((((int)threadIdx.x) & 7) * 8)) + 8192)])));
     }
     tl::cp_async_commit();
-    tl::cp_async_wait<2>();
+    tl::cp_async_wait<1>();
     __syncthreads();
     {
-      half_t A_local[32];
-      half_t B_local[32];
+      half_t A_local[8];
+      half_t B_local[16];
       for (int ki = 0; ki < 2; ++ki) {
+        tl::ptx_ldmatrix_x4((&(((half_t*)A_s)[((((((ko & 1) * 1024) + (((((int)threadIdx.x) & 63) >> 5) * 512)) + ((((int)threadIdx.x) & 15) * 32)) + (((((((int)threadIdx.x) & 7) >> 2) + ki) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 8))])), (&(A_local[0])));
         #pragma unroll
-        for (int i_7 = 0; i_7 < 4; ++i_7) {
-          tl::ptx_ldmatrix_x4((&(((half_t*)A_s)[(((((((ko % 3) * 4096) + (((((int)threadIdx.x) & 63) >> 5) * 2048)) + (i_7 * 512)) + ((((int)threadIdx.x) & 15) * 32)) + (((((((int)threadIdx.x) & 7) >> 2) + ki) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 8))])), (&(A_local[(i_7 * 8)])));
+        for (int i_3 = 0; i_3 < 2; ++i_3) {
+          tl::ptx_ldmatrix_x4_trans((&(((half_t*)B_s)[(((((ko & 1) * 2048) + (ki * 1024)) + (((((int)threadIdx.x) & 15) >> 3) * 512)) + ((((((((int)threadIdx.x) & 15) * 64) + ((((((int)threadIdx.x) >> 6) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 3) >> 1) + i_3) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) & 511))])), (&(B_local[(i_3 * 8)])));
         }
-        #pragma unroll
-        for (int i_8 = 0; i_8 < 4; ++i_8) {
-          tl::ptx_ldmatrix_x4_trans((&(((half_t*)B_s)[((((((ko % 3) * 4096) + ((((int)threadIdx.x) >> 6) * 2048)) + (ki * 1024)) + (((((int)threadIdx.x) & 15) >> 3) * 512)) + ((((((((int)threadIdx.x) & 15) * 64) + (((((((int)threadIdx.x) & 7) >> 2) + (i_8 >> 1)) & 1) * 32)) + (((((((int)threadIdx.x) & 3) >> 1) + (i_8 & 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) & 511))])), (&(B_local[(i_8 * 8)])));
-        }
-        for (int i_9 = 0; i_9 < 4; ++i_9) {
-          for (int j = 0; j < 4; ++j) {
-            tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + ((i_9 * 32) + (j * 8))), reinterpret_cast<const unsigned*>(A_local + (i_9 * 8)), reinterpret_cast<const unsigned*>(B_local + (j * 8)));
-            tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + (((i_9 * 32) + (j * 8)) + 4)), reinterpret_cast<const unsigned*>(A_local + (i_9 * 8)), reinterpret_cast<const unsigned*>(B_local + ((j * 8) + 4)));
-          }
-        }
-      }
-    }
-  }
-  tl::cp_async_wait<1>();
-  __syncthreads();
-  {
-    half_t A_local_1[32];
-    half_t B_local_1[32];
-    for (int ki_1 = 0; ki_1 < 2; ++ki_1) {
-      #pragma unroll
-      for (int i_10 = 0; i_10 < 4; ++i_10) {
-        tl::ptx_ldmatrix_x4((&(((half_t*)A_s)[(((((((((int)threadIdx.x) & 63) >> 5) * 2048) + (i_10 * 512)) + ((((int)threadIdx.x) & 15) * 32)) + (((((((int)threadIdx.x) & 7) >> 2) + ki_1) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 8))])), (&(A_local_1[(i_10 * 8)])));
-      }
-      #pragma unroll
-      for (int i_11 = 0; i_11 < 4; ++i_11) {
-        tl::ptx_ldmatrix_x4_trans((&(((half_t*)B_s)[(((((((int)threadIdx.x) >> 6) * 2048) + (ki_1 * 1024)) + (((((int)threadIdx.x) & 15) >> 3) * 512)) + ((((((((int)threadIdx.x) & 15) * 64) + (((((((int)threadIdx.x) & 7) >> 2) + (i_11 >> 1)) & 1) * 32)) + (((((((int)threadIdx.x) & 3) >> 1) + (i_11 & 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) & 511))])), (&(B_local_1[(i_11 * 8)])));
-      }
-      for (int i_12 = 0; i_12 < 4; ++i_12) {
-        for (int j_1 = 0; j_1 < 4; ++j_1) {
-          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + ((i_12 * 32) + (j_1 * 8))), reinterpret_cast<const unsigned*>(A_local_1 + (i_12 * 8)), reinterpret_cast<const unsigned*>(B_local_1 + (j_1 * 8)));
-          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + (((i_12 * 32) + (j_1 * 8)) + 4)), reinterpret_cast<const unsigned*>(A_local_1 + (i_12 * 8)), reinterpret_cast<const unsigned*>(B_local_1 + ((j_1 * 8) + 4)));
+        for (int j = 0; j < 2; ++j) {
+          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + (j * 8)), reinterpret_cast<const unsigned*>(A_local + 0), reinterpret_cast<const unsigned*>(B_local + (j * 8)));
+          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + ((j * 8) + 4)), reinterpret_cast<const unsigned*>(A_local + 0), reinterpret_cast<const unsigned*>(B_local + ((j * 8) + 4)));
         }
       }
     }
@@ -105,36 +63,31 @@ extern "C" __global__ void __launch_bounds__(128, 1) main_kernel(const half_t* _
   tl::cp_async_wait<0>();
   __syncthreads();
   {
-    half_t A_local_2[32];
-    half_t B_local_2[32];
-    for (int ki_2 = 0; ki_2 < 2; ++ki_2) {
+    half_t A_local_1[8];
+    half_t B_local_1[16];
+    for (int ki_1 = 0; ki_1 < 2; ++ki_1) {
+      tl::ptx_ldmatrix_x4((&(((half_t*)A_s)[(((((((((int)threadIdx.x) & 63) >> 5) * 512) + ((((int)threadIdx.x) & 15) * 32)) + (((((((int)threadIdx.x) & 7) >> 2) + ki_1) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 8)) + 1024)])), (&(A_local_1[0])));
       #pragma unroll
-      for (int i_13 = 0; i_13 < 4; ++i_13) {
-        tl::ptx_ldmatrix_x4((&(((half_t*)A_s)[((((((((((int)threadIdx.x) & 63) >> 5) * 2048) + (i_13 * 512)) + ((((int)threadIdx.x) & 15) * 32)) + (((((((int)threadIdx.x) & 7) >> 2) + ki_2) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + ((((int)threadIdx.x) & 3) >> 1)) & 1) * 8)) + 4096)])), (&(A_local_2[(i_13 * 8)])));
+      for (int i_4 = 0; i_4 < 2; ++i_4) {
+        tl::ptx_ldmatrix_x4_trans((&(((half_t*)B_s)[((((ki_1 * 1024) + (((((int)threadIdx.x) & 15) >> 3) * 512)) + ((((((((int)threadIdx.x) & 15) * 64) + ((((((int)threadIdx.x) >> 6) + ((((int)threadIdx.x) & 7) >> 2)) & 1) * 32)) + (((((((int)threadIdx.x) & 3) >> 1) + i_4) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) & 511)) + 2048)])), (&(B_local_1[(i_4 * 8)])));
       }
-      #pragma unroll
-      for (int i_14 = 0; i_14 < 4; ++i_14) {
-        tl::ptx_ldmatrix_x4_trans((&(((half_t*)B_s)[((((((((int)threadIdx.x) >> 6) * 2048) + (ki_2 * 1024)) + (((((int)threadIdx.x) & 15) >> 3) * 512)) + ((((((((int)threadIdx.x) & 15) * 64) + (((((((int)threadIdx.x) & 7) >> 2) + (i_14 >> 1)) & 1) * 32)) + (((((((int)threadIdx.x) & 3) >> 1) + (i_14 & 1)) & 1) * 16)) + (((((((int)threadIdx.x) & 31) >> 4) + (((int)threadIdx.x) & 1)) & 1) * 8)) & 511)) + 4096)])), (&(B_local_2[(i_14 * 8)])));
-      }
-      for (int i_15 = 0; i_15 < 4; ++i_15) {
-        for (int j_2 = 0; j_2 < 4; ++j_2) {
-          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + ((i_15 * 32) + (j_2 * 8))), reinterpret_cast<const unsigned*>(A_local_2 + (i_15 * 8)), reinterpret_cast<const unsigned*>(B_local_2 + (j_2 * 8)));
-          tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + (((i_15 * 32) + (j_2 * 8)) + 4)), reinterpret_cast<const unsigned*>(A_local_2 + (i_15 * 8)), reinterpret_cast<const unsigned*>(B_local_2 + ((j_2 * 8) + 4)));
-        }
+      for (int j_1 = 0; j_1 < 2; ++j_1) {
+        tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + (j_1 * 8)), reinterpret_cast<const unsigned*>(A_local_1 + 0), reinterpret_cast<const unsigned*>(B_local_1 + (j_1 * 8)));
+        tl::mma_sync<tl::DataType::kFloat16, tl::DataType::kFloat16, tl::DataType::kFloat32, 16, 8, 16, false, true>(reinterpret_cast<float*>(C_f + ((j_1 * 8) + 4)), reinterpret_cast<const unsigned*>(A_local_1 + 0), reinterpret_cast<const unsigned*>(B_local_1 + ((j_1 * 8) + 4)));
       }
     }
   }
   #pragma unroll
-  for (int i_16 = 0; i_16 < 32; ++i_16) {
+  for (int i_5 = 0; i_5 < 4; ++i_5) {
     uint2 __1;
-    float4 v_ = *(float4*)(C_f + (i_16 * 4));
+    float4 v_ = *(float4*)(C_f + (i_5 * 4));
     ((half2*)(&__1))[0] = __float22half2_rn(((float2*)(&v_))[0]);
     ((half2*)(&__1))[1] = __float22half2_rn(((float2*)(&v_))[1]);
-    *(uint2*)(C_cast + (i_16 * 4)) = __1;
+    *(uint2*)(C_cast + (i_5 * 4)) = __1;
   }
   #pragma unroll
-  for (int i_17 = 0; i_17 < 64; ++i_17) {
-    *(uint1*)(C + (((((((((((int)blockIdx.y) * 32768) + (((((int)threadIdx.x) & 63) >> 5) * 16384)) + ((i_17 >> 4) * 4096)) + ((i_17 & 1) * 2048)) + (((((int)threadIdx.x) & 31) >> 2) * 256)) + (((int)blockIdx.x) * 128)) + ((((int)threadIdx.x) >> 6) * 64)) + (((i_17 & 15) >> 1) * 8)) + ((((int)threadIdx.x) & 3) * 2))) = *(uint1*)(C_cast + (i_17 * 2));
+  for (int i_6 = 0; i_6 < 8; ++i_6) {
+    *(uint1*)(C + ((((((((((int)blockIdx.y) * 8192) + (((((int)threadIdx.x) & 63) >> 5) * 4096)) + ((i_6 & 1) * 2048)) + (((((int)threadIdx.x) & 31) >> 2) * 256)) + (((int)blockIdx.x) * 64)) + ((((int)threadIdx.x) >> 6) * 32)) + ((i_6 >> 1) * 8)) + ((((int)threadIdx.x) & 3) * 2))) = *(uint1*)(C_cast + (i_6 * 2));
   }
 }
 

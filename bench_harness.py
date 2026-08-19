@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import statistics
 from collections.abc import Callable
 from pathlib import Path
@@ -17,10 +18,18 @@ from unfused_kernels import unfused_gemm_softmax
 TensorPair = tuple[torch.Tensor, torch.Tensor]
 
 
-def make_inputs(M: int, N: int, K: int, seed: int = 0) -> TensorPair:
+def make_inputs(
+    M: int,
+    N: int,
+    K: int,
+    seed: int = 0,
+    scale_logits: bool = False,
+) -> TensorPair:
     torch.manual_seed(seed)
     a = torch.randn(M, K, device="cuda", dtype=torch.float16)
     b = torch.randn(K, N, device="cuda", dtype=torch.float16)
+    if scale_logits:
+        a.mul_(1 / math.sqrt(K))
     return a, b
 
 
@@ -142,18 +151,64 @@ def load_best_config(path: str | Path, M: int, N: int, K: int) -> dict[str, int]
         for row in csv.DictReader(file):
             if row.get("status") != "ok" or not row.get("latency_ms"):
                 continue
+            if "stable" in row and row.get("stable") != "yes":
+                continue
             if any(int(row[name]) != expected for name, expected in (("M", M), ("N", N), ("K", K))):
                 continue
             candidates.append(row)
 
     if not candidates:
         return None
-    best = min(candidates, key=lambda row: float(row["latency_ms"]))
+    best = min(
+        candidates,
+        key=lambda row: float(row.get("validated_latency_ms") or row["latency_ms"]),
+    )
     return {
         "block_m": int(best["block_M"]),
         "block_k": int(best["block_K"]),
         "threads": int(best["threads"]),
         "num_stages": int(best["num_stages"]),
+    }
+
+
+def load_best_unfused_configs(
+    path: str | Path,
+    M: int,
+    N: int,
+    K: int,
+) -> dict[str, dict[str, int]] | None:
+    tuning_path = Path(path)
+    if not tuning_path.exists():
+        return None
+    candidates: dict[str, list[dict[str, str]]] = {"matmul": [], "softmax": []}
+    with tuning_path.open(newline="") as file:
+        for row in csv.DictReader(file):
+            component = row.get("component", "")
+            if component not in candidates or row.get("status") != "ok" or not row.get("latency_ms"):
+                continue
+            if "stable" in row and row.get("stable") != "yes":
+                continue
+            if any(int(row[name]) != expected for name, expected in (("M", M), ("N", N), ("K", K))):
+                continue
+            candidates[component].append(row)
+    if not all(candidates.values()):
+        return None
+
+    latency = lambda row: float(row.get("validated_latency_ms") or row["latency_ms"])
+    matmul = min(candidates["matmul"], key=latency)
+    softmax = min(candidates["softmax"], key=latency)
+    return {
+        "matmul": {
+            "block_m": int(matmul["block_M"]),
+            "block_n": int(matmul["block_N"]),
+            "block_k": int(matmul["block_K"]),
+            "threads": int(matmul["threads"]),
+            "num_stages": int(matmul["num_stages"]),
+        },
+        "softmax": {
+            "block_m": int(softmax["block_M"]),
+            "threads": int(softmax["threads"]),
+        },
     }
 
 
@@ -174,14 +229,17 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", default="results/benchmark.csv")
     parser.add_argument("--tuning-log", default="results/tuning_log.csv")
+    parser.add_argument("--unfused-tuning-log", default="results/unfused_tuning_log.csv")
+    parser.add_argument("--require-tuned", action="store_true")
+    parser.add_argument("--scale-logits", action="store_true")
     args = parser.parse_args()
     _check_shape(args.M, args.N, args.K)
 
-    inputs = make_inputs(args.M, args.N, args.K, args.seed)
+    inputs = make_inputs(args.M, args.N, args.K, args.seed, args.scale_logits)
     a, b = inputs
     reference = reference_output(a, b)
 
-    unfused = unfused_gemm_softmax(
+    unfused_default = unfused_gemm_softmax(
         args.M,
         args.N,
         args.K,
@@ -203,13 +261,53 @@ def main() -> None:
 
     variants: list[tuple[str, Callable[[], torch.Tensor], str]] = [
         ("baseline_torch", lambda: torch.softmax(a @ b, dim=-1), "PyTorch eager"),
-        ("unfused_tilelang", lambda: unfused(a, b), "2 kernels"),
+        (
+            "unfused_tilelang_default",
+            lambda: unfused_default(a, b),
+            "matmul(block_M=128, block_N=128, block_K=32, threads=128, stages=3); "
+            "softmax(block_M=16, threads=128)",
+        ),
+    ]
+
+    unfused_tuned = load_best_unfused_configs(
+        args.unfused_tuning_log, args.M, args.N, args.K
+    )
+    if unfused_tuned is None:
+        if args.require_tuned:
+            raise RuntimeError(
+                f"no valid tuned GEMM and Softmax configs for this shape in "
+                f"{args.unfused_tuning_log}"
+            )
+    else:
+        matmul_config = unfused_tuned["matmul"]
+        softmax_config = unfused_tuned["softmax"]
+        unfused_tuned_run = unfused_gemm_softmax(
+            args.M,
+            args.N,
+            args.K,
+            block_M=matmul_config["block_m"],
+            block_N=matmul_config["block_n"],
+            block_K=matmul_config["block_k"],
+            softmax_block_M=softmax_config["block_m"],
+            threads=matmul_config["threads"],
+            num_stages=matmul_config["num_stages"],
+            softmax_threads=softmax_config["threads"],
+        )
+        variants.append(
+            (
+                "unfused_tilelang_tuned",
+                lambda: unfused_tuned_run(a, b),
+                f"matmul({matmul_config}); softmax({softmax_config})",
+            )
+        )
+
+    variants.append(
         (
             "fused_tilelang_default",
             lambda: fused_default(a, b),
             "block_M=32, block_K=32, threads=128, stages=3",
-        ),
-    ]
+        )
+    )
 
     tuned_config = load_best_config(args.tuning_log, args.M, args.N, args.K)
     if tuned_config is not None:
@@ -230,17 +328,15 @@ def main() -> None:
             )
         )
     else:
+        if args.require_tuned:
+            raise RuntimeError(f"no valid fused config for this shape in {args.tuning_log}")
         print(f"No valid tuned config for this shape in {args.tuning_log}; tuned variant omitted.")
 
     measurements: list[dict[str, object]] = []
-    baseline_latency = 0.0
     for name, run, config in variants:
         output = run()
         max_abs_error = validate_output(output, reference)
         latency = benchmark_cuda(run, args.warmup, args.iters)
-        if name == "baseline_torch":
-            baseline_latency = latency
-        speedup = baseline_latency / latency
         measurements.append(
             {
                 "variant": name,
@@ -248,14 +344,29 @@ def main() -> None:
                 "N": args.N,
                 "K": args.K,
                 "latency_ms": latency,
-                "speedup_vs_baseline": speedup,
+                "effective_gemm_tflops": (2 * args.M * args.N * args.K) / (latency * 1e9),
                 "max_abs_error": max_abs_error,
                 "config": config,
             }
         )
+
+    by_name = {str(row["variant"]): row for row in measurements}
+    baseline_latency = float(by_name["baseline_torch"]["latency_ms"])
+    unfused_tuned_latency = (
+        float(by_name["unfused_tilelang_tuned"]["latency_ms"])
+        if "unfused_tilelang_tuned" in by_name
+        else None
+    )
+    for measurement in measurements:
+        latency = float(measurement["latency_ms"])
+        measurement["speedup_vs_baseline"] = baseline_latency / latency
+        measurement["speedup_vs_unfused_tuned"] = (
+            unfused_tuned_latency / latency if unfused_tuned_latency is not None else ""
+        )
         print(
-            f"{name:26s} {latency:.6f} ms  "
-            f"speedup={speedup:.3f}x  max_abs_error={max_abs_error:.6g}"
+            f"{str(measurement['variant']):28s} {latency:.6f} ms  "
+            f"effective={float(measurement['effective_gemm_tflops']):.3f} TFLOP/s  "
+            f"max_abs_error={float(measurement['max_abs_error']):.6g}"
         )
 
     output_path = Path(args.out)

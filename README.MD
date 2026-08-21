@@ -152,6 +152,64 @@ Fused 和 unfused 共用同一套编译器链路，但编译单元不同：
 
 `run_pipeline.py` 是流程编排入口；真正的 Kernel 编译发生在 `make_fused_gemm_softmax()`、`make_matmul()` 或 `make_softmax()` 调用 `return kernel()` 时。`dump_artifacts.py` 负责把已编译 Kernel 的 TIR、CUDA、Host 源码和缓存中的 `.so` 整理到 `dumps/`，它本身不是新的编译后端。
 
+## 项目复盘
+
+### 做了什么
+
+本项目从两个可运行的 TileLang kernel 开始，逐步补齐了正确性验证、公平调优、跨 shape 对照、编译产物导出和双 GPU 实验，最终形成了一套可以重复执行、保存原始证据并允许推翻初始假设的实验流程。
+
+| 阶段 | 完成内容 | 得到的认识 |
+|---|---|---|
+| Kernel 实现 | 分别实现 unfused GEMM+Softmax 和 full-row fused GEMM+Softmax | 融合减少了一次 launch 和中间结果读写，但同时改变了 tiling 与资源约束 |
+| 正确性与计时 | 使用 FP32 PyTorch reference、Softmax 行和检查及 CUDA Event 中位数计时 | 性能结果必须建立在数值正确和明确计时边界之上 |
+| 公平自动调优 | Fused 搜索 54 组；unfused 分别搜索 108 组 GEMM 和 6 组 Softmax；候选在独立进程中编译并复验 | “tuned fused 对 default unfused”不能用于证明融合收益，双方必须接受可比的调优 |
+| 跨 shape 对照 | 增加计算量为小 shape 32 倍的大 shape | 小任务的固定开销和利用率不足会掩盖 tile 配置的真实影响 |
+| 编译链观察 | 导出 TIR、device CUDA、host wrapper、`.so` 和 manifest | 能够将 Python DSL、编译器 lowering、主机调用和 GPU 执行对应起来 |
+| 双 GPU 扩展 | 沿 `M` 维切分，每卡复用同一套 kernel，并分别记录理想 kernel、常驻输入执行和输出汇总时间 | 多卡计算量减少不等于端到端加速；调度、同步和 PCIe 汇总可能超过计算收益 |
+
+### 初始判断如何被修正
+
+项目最初倾向于认为，fused 省去一次 kernel launch 和中间矩阵的显存往返，因此应该比 unfused 更快。第一次实验又使用了“tuned fused 对 default unfused”的不公平对照，进一步放大了这个判断。
+
+补齐 unfused 调优并加入大 shape 后，数据推翻了这一结论：当前 fused 在小 shape 上比 tuned unfused 慢 46.7%，在大 shape 上慢 27.5%。原因不是融合没有价值，而是当前 full-row 实现要求 `block_N=N`，导致 N 维无法独立切分、并行 block 数下降、单 block shared memory 增大，并延长 GEMM fragment 的生命周期。在当前 workload 上，这些成本超过了融合节省的 launch 和 global-memory 访问。
+
+双 GPU 实验也得到相同类型的修正：双卡 fused tuned 的理想 kernel 关键路径有 1.240x 加速，但加入真实下发和同步后只剩 1.021x，输出汇总到主卡后反而只有单卡的 0.345x。这个结果说明，多 GPU 优化必须明确数据是否已经常驻、输出是否需要汇总以及设备间是否支持 P2P，不能只比较每卡 kernel 时间。
+
+### 调优失败同样是实验结果
+
+Fused 搜索空间并非所有组合都能合法编译：
+
+| 实验 | 54组中成功 | Reduce layout lowering 失败 | Shared memory 失败 |
+|---|---:|---:|---:|
+| 小 shape | 20 | 30 | 4 |
+| 大 shape | 22 | 29 | 3 |
+| 双卡分片，GPU 0 | 23 | 28 | 3 |
+| 双卡分片，GPU 1 | 23 | 28 | 3 |
+
+主要错误发生在 TileLang JIT 的 `LayoutInference -> LowerTileOp -> ReduceLowerer` 路径。GEMM 为 `acc` fragment 推导出的元素/线程映射，在部分参数组合下不能安全转换为 Softmax 所需的“线程内局部归约 + 线程间 AllReduce”，编译器因此拒绝生成代码。`block_M=16` 的失败比例很高，但并非全部失败；`block_M=32/64` 也出现同类错误，所以根因是完整参数组合形成的 fragment layout，而不是某一个参数单独非法。
+
+这些失败记录说明，自动调优器不能假设搜索空间中的每个点都可编译。编译失败、运行失败、数值错误和稳定通过应当作为不同状态保存；后续还可以根据 layout 与 shared-memory 约束，在真正 JIT 前剪除确定非法的候选。
+
+### 工程上的收获
+
+1. 优化结论必须来自公平对照。融合、调优力度和 workload 大小不能同时变化后再归因给其中一个因素。
+2. 自动调优是在给定算法结构和硬件上的搜索，不会修复算法本身的并行度或资源问题。
+3. 融合的收益与代价必须同时计算：少一次 launch/访存，不代表能抵消 occupancy、tiling 自由度和寄存器生命周期的损失。
+4. 小算子和多卡场景必须拆分计时口径，否则 kernel、主机调度、同步和数据传输会被混成一个不可解释的数字。
+5. 编译器项目不仅要保存最终最快结果，还要保存失败原因、候选配置、设备身份、原始采样和生成产物，才能复现和审查结论。
+
+### 当前完成度与下一步
+
+当前版本已经完成“实现、正确性、调优、对照、产物导出、单卡与双卡验证”的研究型闭环，可以用于展示 TileLang kernel 开发和 GPU 性能分析方法；但它还不是通用融合算子库或生产级自动调优器。
+
+下一步优先级如下：
+
+1. 将 full-row Softmax 改成 online Softmax，使 GEMM 可以沿 N 维分块并逐块更新 running max/sum。
+2. 为调优加入 layout、线程数和 shared-memory 静态可行性剪枝，减少无意义的 JIT 失败。
+3. 使用 Nsight Compute/System 验证 occupancy、寄存器压力、memory stall、Tensor Core 利用率和 launch 开销，替代目前的现象级归因。
+4. 增加更大且更多样的 shape，并在双卡实验中分别评估 P2P、输入分发和是否汇总输出的场景。
+5. 在单卡结果中补充源码提交、编译器二进制指纹和完整运行元数据，使不同版本之间的异常结果可追溯。
+
 ## 项目结构
 
 ```text
@@ -165,8 +223,15 @@ Fused 和 unfused 共用同一套编译器链路，但编译单元不同：
 ├── tune_unfused_worker.py
 ├── dump_artifacts.py
 ├── run_pipeline.py
+├── test_fair_methodology.py
 ├── results/
 ├── dumps/
+├── multi_gpu/
+│   ├── run_multi_gpu_pipeline.py
+│   ├── multi_gpu_kernel.py
+│   ├── multi_gpu_bench.py
+│   ├── results/
+│   └── README.md
 └── report.md
 ```
 
@@ -175,5 +240,5 @@ Fused 和 unfused 共用同一套编译器链路，但编译单元不同：
 - 尚未使用 Nsight Compute 计数器，所以对 launch overhead、occupancy、寄存器压力的说明是基于跨 shape 现象的合理推断，不是定量归因。
 - fused 为了做 row-wise Softmax 强制 `block_N=N`；`N` 增大会快速增加 shared memory 和寄存器压力。
 - 当前 kernel 要求 `M/N/K` 为 16 的倍数，且没有为边界 tile 加 predicate。
-- 实验只覆盖一张 GPU 和两个 shape，不能外推到其他硬件和工作负载。
+- 单卡实验只覆盖 RTX 4090 D 和两个 shape；双卡实验只覆盖两张同型号 GPU 和一个小 shape，不能外推到其他硬件、互连拓扑和工作负载。
 - 如要支持更大 `N`，下一步应实现 online Softmax，而不是继续扩大 full-row fragment。
